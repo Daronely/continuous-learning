@@ -8,6 +8,7 @@ number to edit in the code. How a release is made is in [RELEASING.md](RELEASING
 
 ## Unreleased
 
+- ONNX export dialog (#255): it no longer repeats the dataset-export note about `labels.csv` and `manifest.json`, which do not apply to a model export, and its help line says the install command appears only when the onnx package is missing. New wording in pt and en.
 - Projects at 375 px (#209): the actions menu of a project row (Open, Rename, Edit description, Delete) opens fully visible on a phone; the list no longer clips it, in light and dark.
 - Progress counts only the images a person can label (#201): the Label header progress in the project scope and the per-job progress of Data > Tasks no longer count reference-only images as unlabeled, the same rule as Overview. The jobs route (`GET .../tasks/{tid}/jobs`) gives a `references` count per job.
 - Models opens at once after a server start (#253): the probe of the ML Python (the cold import of torch, 10 to 20 seconds) now runs in the background as soon as the server starts, instead of on the first call to `/api/devices` or `/api/families`; a request that comes while it still runs waits for the same run. Tests and library use of `create_app` do not start it (`warm_probe`).
