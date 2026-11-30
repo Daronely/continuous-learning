@@ -8,6 +8,7 @@ number to edit in the code. How a release is made is in [RELEASING.md](RELEASING
 
 ## Unreleased
 
+- Projects at 375 px (#209): the actions menu of a project row (Open, Rename, Edit description, Delete) opens fully visible on a phone; the list no longer clips it, in light and dark.
 - Progress counts only the images a person can label (#201): the Label header progress in the project scope and the per-job progress of Data > Tasks no longer count reference-only images as unlabeled, the same rule as Overview. The jobs route (`GET .../tasks/{tid}/jobs`) gives a `references` count per job.
 - Language switch without a reload (#164): the "Reference" badges on the Data grid and the import banner's screen-reader text follow the new language at once, instead of staying in the previous one until a reload.
 - Label: Learn and suggest is enabled as soon as the page opens when the project can learn (#252). The panel reads the state of the type when it is created, instead of waiting for a label write, an undo or a window focus.
