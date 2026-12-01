@@ -6,6 +6,9 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 The version of the package is read from the last git tag (`vMAJOR.MINOR.PATCH`), so there is no version
 number to edit in the code. How a release is made is in [RELEASING.md](RELEASING.md).
 
+Until a release, each change is a fragment in [`changes/`](changes/README.md), one file per pull request;
+`python tools/changelog.py release X.Y.Z` moves them under the new version below.
+
 ## Unreleased
 
 - SigLIP 2 backbone component (#272): `ml/components/siglip2.json` pins the SigLIP 2 ViT-B/16 image tower (timm `vit_base_patch16_siglip_224.v2_webli`, 372 MB, Apache-2.0) by commit and SHA-256; its alias `siglip2-b` works with `continuous-learning bench --component siglip2-b`. The backbone worker reads the pooling from the component (`cls` class token for DINOv2, `map` attention pooling for SigLIP 2) instead of always taking the class token, and the embedding spec carries it. The component is part of the extractor fingerprint, so DINOv2 and SigLIP 2 vectors never share a cache.
