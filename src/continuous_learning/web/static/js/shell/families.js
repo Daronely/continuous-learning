@@ -79,30 +79,23 @@ export function deviceKind(device, auto) {
 }
 
 /**
- * Say how a device is named in the device list: CPU, or GPU with its short name and memory.
- * @param {{kind: string, short_name?: string, name: string, memory_mb: number|null}} device - a device of
- *   `GET /api/devices`.
- * @returns {{key: string, params: Object}} a text key of `ui.models.device.*` with its values (never the raw
- *   processor string).
+ * List the three choices of the device control (Automatic, CPU, GPU) and say which cannot be used for a family.
+ * "GPU" stands for the first detected GPU the family runs on; nothing here names a device.
+ * @param {Array<{id: string, kind: string}>} devices - the devices of `GET /api/devices`.
+ * @param {Object|null} family - the family chosen (its `devices` support per kind), or null.
+ * @returns {Array<{key: string, value: string, reason: string|null}>} `key` is `auto`, `cpu` or `gpu`, `value` the
+ *   device to send, `reason` the text key of why it is disabled (null when it can be chosen).
  */
-export function deviceChoice(device) {
-  if (device.kind === "cpu") {
-    return { key: "cpu", params: {} };
-  }
-  const name = device.short_name || device.name;
-  if (device.memory_mb) {
-    return { key: "gpu_memory", params: { name, gb: Math.round(device.memory_mb / 1024) } };
-  }
-  return { key: "gpu", params: { name } };
-}
-
-/**
- * Tell whether the computer has a GPU the workers can use.
- * @param {Array<{kind: string}>} devices - the devices of `GET /api/devices`.
- * @returns {boolean} true when one device is not the CPU.
- */
-export function hasGpu(devices) {
-  return devices.some((device) => device.kind !== "cpu");
+export function deviceOptions(devices, family) {
+  const runs = (kind) => family?.devices?.[kind] !== "no";
+  const cpu = devices.find((device) => device.kind === "cpu");
+  const gpu = devices.find((device) => device.kind !== "cpu" && runs(device.kind));
+  const anyGpu = devices.some((device) => device.kind !== "cpu");
+  return [
+    { key: "auto", value: "auto", reason: null },
+    { key: "cpu", value: cpu?.id ?? "cpu", reason: runs("cpu") ? null : "ui.models.train.device_for_family" },
+    { key: "gpu", value: gpu?.id ?? "", reason: gpu ? null : anyGpu ? "ui.models.train.device_for_family" : "ui.models.train.device_none" },
+  ];
 }
 
 /**
@@ -205,9 +198,6 @@ export function classesWith(perClass, minimum) {
 export function unavailableReason(family, state) {
   if (family.status === "needs_extra") {
     return { key: "needs_extra", params: { extra: family.extra, missing: family.missing.join(", ") } };
-  }
-  if (family.status === "not_available") {
-    return { key: "no_device", params: {} };
   }
   if (family.status === "licence_gate") {
     return { key: "licence", params: { licence: family.licence?.code ?? "" } };

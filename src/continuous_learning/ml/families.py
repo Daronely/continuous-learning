@@ -33,6 +33,7 @@ from continuous_learning.core.errors import (
     FamilyNotFound,
     FamilyNotInstalled,
     FamilyParamsInvalid,
+    FamilyRequiresGpu,
     MlPythonUnavailable,
 )
 from continuous_learning.ml.devices import DEVICE_KINDS, Probe, device_kind
@@ -597,6 +598,18 @@ def availability(family: Family, probe: Probe) -> Availability:
     return Availability(status, missing, tuple(device.id for device in usable), recommended)
 
 
+def runnable_kinds(family: Family) -> frozenset[str]:
+    """List the device kinds a family runs on.
+
+    Args:
+        family: the family.
+
+    Returns:
+        The kinds that are not ``no`` in its manifest.
+    """
+    return frozenset(kind for kind, support in family.devices.items() if support != "no")
+
+
 def check_ready(family: Family, probe: Probe, device: str) -> None:
     """Refuse to queue a job the family cannot run on the device.
 
@@ -608,6 +621,7 @@ def check_ready(family: Family, probe: Probe, device: str) -> None:
     Raises:
         MlPythonUnavailable: if the ML Python did not answer the probe.
         FamilyNotInstalled: if a required module is missing.
+        FamilyRequiresGpu: if the family runs only on a GPU and no GPU can be used.
         FamilyDeviceNotSupported: if the family is ``no`` on that device.
         FamilyLicenceGate: if its licence must be accepted first.
     """
@@ -617,6 +631,8 @@ def check_ready(family: Family, probe: Probe, device: str) -> None:
     if found.missing:
         raise FamilyNotInstalled(family.id, family.extra, found.missing)
     if family.devices.get(device_kind(device), "no") == "no":
+        if not found.devices:
+            raise FamilyRequiresGpu(family.id)
         raise FamilyDeviceNotSupported(family.id, device)
     if found.status == LICENCE_GATE:
         raise FamilyLicenceGate(family.id)

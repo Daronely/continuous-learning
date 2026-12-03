@@ -1502,7 +1502,8 @@ def test_a_family_says_why_it_cannot_be_used_and_the_test_family_is_never_offere
         " classesWith({a: 5, b: 1, c: 5}, 5)]"
     )
     result = node_json(("shell", "families.js"), names, expression)
-    assert [item["key"] for item in result[:4]] == ["needs_extra", "no_device", "licence", "few_examples"]
+    assert result[0]["key"] == "needs_extra" and result[1] is None
+    assert [item["key"] for item in result[2:4]] == ["licence", "few_examples"]
     assert result[0]["params"] == {"extra": "ml", "missing": "torch"}
     assert result[3]["params"] == {"per_class": 4, "ready": 1}
     assert result[4] is None
@@ -1621,24 +1622,12 @@ def test_the_errors_view_never_offers_to_promote_or_save_a_threshold():
 
 
 @needs_node
-def test_devices_are_named_cpu_or_gpu_and_a_gpu_only_family_says_it_needs_one():
-    expression = (
-        "[deviceChoice({kind: 'cpu', name: 'Intel64 Family 6', short_name: 'Intel'}),"
-        " deviceChoice({kind: 'cuda', name: 'NVIDIA GeForce RTX 3060', short_name: 'GeForce RTX 3060',"
-        " memory_mb: 12288}), deviceChoice({kind: 'mps', name: 'Apple M1', short_name: '', memory_mb: null}),"
-        " hasGpu([{kind: 'cpu'}]), hasGpu([{kind: 'cuda'}, {kind: 'cpu'}])]"
-    )
-    cpu, gpu, mps, alone, both = node_json(("shell", "families.js"), "deviceChoice, hasGpu", expression)
-    assert cpu == {"key": "cpu", "params": {}}
-    assert gpu == {"key": "gpu_memory", "params": {"name": "GeForce RTX 3060", "gb": 12}}
-    assert mps == {"key": "gpu", "params": {"name": "Apple M1"}} and (alone, both) == (False, True)
-    family = "{status: 'installed', devices: {cpu: 'no', cuda: 'good'}, licence: {}}"
-    reasons = node_json(
-        ("components", "model-picker.js"),
-        "familyReason",
-        f"[familyReason({family}, null, 'cpu', false), familyReason({family}, null, 'cpu', true)]",
-    )
-    assert reasons == ["ui.models.reason.needs_gpu", "ui.models.reason.device_no"]
+def test_a_gpu_only_family_stays_choosable_and_states_the_requirement_as_a_tag():
+    family = "{status: 'not_available', devices: {cpu: 'no', cuda: 'good'}, licence: {}}"
+    reason = node_json(("components", "model-picker.js"), "familyReason", f"familyReason({family}, null)")
+    assert reason is None
+    picker = read_static("js", "components", "model-picker.js")
+    assert 'family.devices?.cpu === "no"' in picker and "ui.models.picker.requires_gpu" in picker
 
 
 NETWORKS = (
@@ -2668,7 +2657,7 @@ def test_the_number_tiles_use_the_system_face_and_a_speed_is_a_neutral_badge():
 def test_the_train_cards_stay_choosable_with_no_examples_and_the_learn_card_says_it_once_at_the_footer():
     picker = read_static("js", "components", "model-picker.js")
     assert "readOnly && /^few_/.test(unavailable?.key" in picker
-    assert "familyReason(item, state, kind, gpu, true)" in picker
+    assert "familyReason(item, state, true)" in picker
     css = read_static("css", "models.css")
     assert ".side-actions { display: grid; gap: var(--space-2); justify-items: end;" in css
     assert "padding: var(--space-3) var(--space-4)" in css[css.index(".pick-row {") :].splitlines()[0]
@@ -2709,7 +2698,7 @@ def test_every_page_draws_its_loading_shape_after_150_ms_and_offers_a_retry_afte
 def test_a_family_card_has_two_badges_one_line_and_the_rest_behind_details():
     picker = read_static("js", "components", "model-picker.js")
     assert 'el("summary", { text: t("ui.models.picker.details") })' in picker
-    assert "icon(SPEED_ICON[speed])" in picker and "badge-brand" in picker
+    assert "SPEED_" not in picker and "badge-brand" in picker
     assert "badge-ok" not in picker and "badge-warn" not in picker
     assert 'LINE_TEXT = { memory: "ui.models.picker.line.memory"' in picker
 
@@ -2737,3 +2726,30 @@ def test_box_screen_e_key_corrects_in_review_and_toggles_errors_only_outside_it(
     """E corrects a suggestion in review; only outside review does it toggle the error layer."""
     screen = read_static("js", "components", "box-screen.js")
     assert 'event.code === "KeyE" && !event.repeat && !review.active() && !errorLayer.button.hidden' in screen
+
+
+def test_a_run_that_started_on_its_own_names_the_setting_and_has_no_auto_chip():
+    runs = read_static("js", "components", "run-list.js")
+    assert 'run.origin === "auto" ? t("ui.learn.auto.title")' in runs
+    assert "run-auto" not in runs and "ui.models.runs.origin.auto" not in runs
+
+
+@needs_node
+def test_the_device_control_offers_automatic_cpu_and_gpu_and_disables_what_the_family_cannot_use():
+    devices = "[{id: 'cuda:0', kind: 'cuda'}, {id: 'cuda:1', kind: 'cuda'}, {id: 'cpu', kind: 'cpu'}]"
+    gpu_only = "{devices: {cuda: 'good', mps: 'no', cpu: 'no'}}"
+    cpu_only = "{devices: {cuda: 'no', mps: 'no', cpu: 'good'}}"
+    expression = (
+        f"[deviceOptions({devices}, null), deviceOptions({devices}, {gpu_only}),"
+        f" deviceOptions({devices}, {cpu_only}),"
+        " deviceOptions([{id: 'cpu', kind: 'cpu'}], null)]"
+    )
+    anything, gpu, cpu, alone = node_json(("shell", "families.js"), "deviceOptions", expression)
+    assert [(item["key"], item["value"], item["reason"]) for item in anything] == [
+        ("auto", "auto", None),
+        ("cpu", "cpu", None),
+        ("gpu", "cuda:0", None),
+    ]
+    assert gpu[1]["reason"] == "ui.models.train.device_for_family" and gpu[2]["value"] == "cuda:0"
+    assert cpu[2]["reason"] == "ui.models.train.device_for_family" and cpu[1]["reason"] is None
+    assert alone[2]["reason"] == "ui.models.train.device_none" and alone[0]["reason"] is None
