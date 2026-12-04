@@ -220,7 +220,7 @@
   "ui.project.no_description": "No description.",
   "ui.project.general": "General",
   "ui.project.danger.title": "Danger zone",
-  "ui.project.danger.body": "Deleting a project moves its folder to the trash folder of the workspace. You can recover it from there by moving it back.",
+  "ui.project.danger.body": "Deleting a project takes it off the list and keeps it in the trash of the app. Its data can still be recovered from there.",
   "ui.project.danger.button": "Delete project…",
   "ui.project.facts.name": "Name",
   "ui.project.facts.description": "Description",
@@ -244,7 +244,7 @@
   "ui.project.field.description": "Description (optional)",
   "ui.project.delete_title": "Delete project \"{name}\"?",
   "ui.project.delete_body": "The project \"{name}\" will disappear from the list.",
-  "ui.project.delete_recover": "Its folder moves to the trash folder inside your workspace, so you can still recover it from there by moving it back.",
+  "ui.project.delete_recover": "It moves to the trash of the app, and its data can still be recovered from there.",
   "ui.project.delete_confirm": "Delete project (goes to the trash)",
   "ui.project.deleted": "Project \"{name}\" moved to the trash.",
   "ui.class.name_label": "New class name",
@@ -2103,5 +2103,6 @@
   "ui.reference.reserve.undone.one": "{images} image teaches again.",
   "ui.reference.reserve.undone.other": "{images} images teach again.",
   "ui.models.compare.not_measured.one": "Version {versions} was not measured on images kept to measure, so it cannot be compared.",
-  "ui.models.compare.not_measured.other": "Versions {first} and {second} were not measured on images kept to measure, so they cannot be compared."
+  "ui.models.compare.not_measured.other": "Versions {first} and {second} were not measured on images kept to measure, so they cannot be compared.",
+  "ui.boxes.hint_first": "Drag over the object."
 }

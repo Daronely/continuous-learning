@@ -2486,7 +2486,10 @@ def test_the_bottom_bar_of_boxes_fits_one_row_at_1280_px_and_keeps_the_text_of_m
 def test_the_strip_over_the_image_keeps_one_height_and_one_line():
     css = read_static("css", "label.css")
     assert "block-size: 36px; min-block-size: 36px; flex-wrap: nowrap; container-type: inline-size;" in css
-    assert "@container (max-width: 900px) { .current-how { display: none; } }" in css
+    assert (
+        "@container (max-width: 900px) { .current-how { display: none; }" in css
+        and ".current-how.current-first { display: inline; }" in css
+    )
     assert ".label-nothing { flex: none; white-space: nowrap;" in css
     box = read_static("js", "components", "box-screen.js")
     # the how-to stops once the first box of the project is drawn; "Nothing to find here" shows its key
@@ -2942,3 +2945,22 @@ def test_train_waits_for_examples_and_no_card_shows_what_was_measured_on_this_ma
         assert "m{a}" in texts(language)["error.models_not_comparable"]
         for key in ("ui.models.runs.col_duration", "ui.models.card.took", "ui.models.card.weights"):
             assert key not in texts(language)
+
+
+def test_add_classes_of_the_overview_opens_settings_on_the_field_and_deleting_speaks_plainly():
+    page = read_static("js", "pages", "project.js")
+    assert 'focus: "classes"' in page and 'readQuery(window.location.hash).focus === "classes"' in page
+    for language in ("en", "pt"):
+        for key in ("ui.project.danger.body", "ui.project.delete_recover"):
+            assert not re.search(r"folder|pasta|workspace", texts(language)[key], re.IGNORECASE), (
+                language,
+                key,
+            )
+
+
+def test_the_first_drag_on_a_box_image_draws_and_the_how_to_shows_with_no_box_yet():
+    """The default tool draws; the strip of an image with no box carries the one-time hint (#608)."""
+    box = read_static("js", "components", "box-screen.js")
+    assert 'const DEFAULT_TOOL = "box"' in box and "setTool(DEFAULT_TOOL)" in box
+    assert "pressed: tool.id === DEFAULT_TOOL" in box and "let toolBeforeDraw = DEFAULT_TOOL" in box
+    assert "firstBoxHint(current, true)" in box and "firstBoxHint(current)" in box
