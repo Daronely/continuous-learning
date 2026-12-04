@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from continuous_learning.core.errors import ComponentNotFound, InvalidRequest
 from continuous_learning.ml.components import Components, variant_parts
 from continuous_learning.ml.devices import AUTO, DEVICE_KINDS, DeviceProbe, best_device, short_name
+from continuous_learning.ml.envs import removable_extras
 from continuous_learning.ml.families import (
     NEEDS_EXTRA,
     PREFIXES,
@@ -17,7 +18,7 @@ from continuous_learning.ml.families import (
     availability,
     resolve_params,
 )
-from continuous_learning.ml.install import can_install, install_command, submit_install
+from continuous_learning.ml.install import can_install, submit_install
 from continuous_learning.ml.self_check import DEFAULT_FAMILY, submit_self_check
 from continuous_learning.ml.weights import is_cached, missing_weights
 from continuous_learning.projects.projects import Projects
@@ -67,7 +68,7 @@ class FamilyOut(BaseModel):
     kind (``cpu``, ``mps``, ``cuda``), the variant and the parameter values a job gets when it names none.
     ``group`` is the group the picker shows it under and ``recommended_for`` the device kinds it is the
     recommended family on. For ``needs_extra``, ``can_install`` says whether the application installs the
-    extra itself (``POST /api/ml/install``) and ``install_command`` is the command to run by hand otherwise.
+    extra itself (``POST /api/ml/install``); the screen never shows a command to run.
     """
 
     id: str
@@ -94,7 +95,7 @@ class FamilyOut(BaseModel):
     group: str = "other"
     recommended_for: list[str] = Field(default_factory=list)
     can_install: bool = False
-    install_command: str = ""
+    can_remove: bool = False
 
 
 class DamagedFamilyOut(BaseModel):
@@ -255,13 +256,19 @@ def parts_weights(root: Path, components: Components, variant: dict[str, Any]) -
     }
 
 
-def family_out(family: Family, devices: DeviceProbe, variants: list[dict[str, Any]]) -> FamilyOut:
+def family_out(
+    family: Family,
+    devices: DeviceProbe,
+    variants: list[dict[str, Any]],
+    removable: frozenset[str] = frozenset(),
+) -> FamilyOut:
     """Describe a family with its availability.
 
     Args:
         family: the family.
         devices: the device probe.
         variants: the variants, each with its weights state (see ``_variants``).
+        removable: the extras the interface can remove (those the managed environment recorded).
 
     Returns:
         The response model.
@@ -302,7 +309,7 @@ def family_out(family: Family, devices: DeviceProbe, variants: list[dict[str, An
         group=family.group,
         recommended_for=list(family.recommended_for),
         can_install=found.status == NEEDS_EXTRA and can_install(family),
-        install_command=install_command(family.extra) if found.status == NEEDS_EXTRA else "",
+        can_remove=found.status != NEEDS_EXTRA and family.extra in removable,
     )
 
 
@@ -382,9 +389,11 @@ def list_families(
     """
     if functionality is not None and functionality not in PREFIXES:
         raise InvalidRequest("functionality")
+    setting = request.app.state.settings.ml_python
+    removable = removable_extras(setting, projects.workspace.root, devices.python)
     return FamiliesOut(
         families=[
-            family_out(family, devices, _variants(family, projects, components))
+            family_out(family, devices, _variants(family, projects, components), removable)
             for family in families.select(functionality)
         ],
         damaged=[DamagedFamilyOut(**vars(item)) for item in families.damaged],
