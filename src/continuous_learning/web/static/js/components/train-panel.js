@@ -94,7 +94,6 @@ export function placeChoice(projectId, choice) {
  * @param {{id: string, type: string, typeList: Array<Object>, classes: Array<Object>}} ctx.project - the project,
  *   its types and the one worked on.
  * @param {string} ctx.base - the type path of the API.
- * @param {Function} ctx.chooseType - chooses another annotation type of the project (the page is drawn again).
  * @param {Array<Object>} ctx.families - the family catalogue.
  * @param {Object} ctx.devices - the answer of `GET /api/devices`.
  * @param {Function} ctx.info - gives the last `{models, state}` of the type.
@@ -121,7 +120,7 @@ export function createTrainPanel(ctx) {
   let queued = false;
   const view = { open: false };
 
-  const picker = createModelPicker({ types: project.typeList, type: project.type, onType: ctx.chooseType, families: ctx.families, state: ctx.info().state, kind: deviceKind(device, auto), onChange: () => paint(), query: readQuery(window.location.hash), onPlace: (choice) => placeChoice(project.id, choice) });
+  const picker = createModelPicker({ type: project.type, families: ctx.families, state: ctx.info().state, kind: deviceKind(device, auto), onChange: () => paint(), query: readQuery(window.location.hash), onPlace: (choice) => placeChoice(project.id, choice) });
   const learn = createLearnPanel({
     projectId: project.id,
     type: project.type,
@@ -151,8 +150,9 @@ export function createTrainPanel(ctx) {
   // a type of boxes trains in a job: its "Learn again on its own" row lives here, outside the card of the memory families
   const boxAuto = createAutoLearnRow({ base: typePath(project.id, project.type), signal, onSaved: () => ctx.reload(), onOpenVersions: (number) => ctx.openVersion(number), onLearnOnce: () => train(false), images: true });
   const deviceBar = el("div", { class: "segmented", role: "radiogroup", "aria-labelledby": "train-device-label" });
+  const deviceWhy = el("div", { class: "sr-only" });
   deviceBar.addEventListener("keydown", (event) => {
-    const buttons = [...deviceBar.querySelectorAll("button:not(:disabled)")];
+    const buttons = [...deviceBar.querySelectorAll("button:not([aria-disabled='true'])")];
     const target = radioMove(buttons.length, buttons.indexOf(document.activeElement), event.key);
     if (target !== null && buttons.length > 0) {
       event.preventDefault();
@@ -173,7 +173,8 @@ export function createTrainPanel(ctx) {
   }
 
   /**
-   * Draw the three choices again for the family chosen: the ones it cannot use are disabled with a generic reason.
+   * Draw the three choices again for the family chosen: the ones it cannot use stay in the group with
+   * `aria-disabled`, the reason in a tooltip and in a description the screen reader reads.
    */
   function drawDevice() {
     const options = deviceOptions(devices.devices, picker.family());
@@ -181,14 +182,16 @@ export function createTrainPanel(ctx) {
     if (!current) {
       device = "auto";
     }
+    deviceWhy.replaceChildren(...options.filter((item) => item.reason).map((item) => el("span", { id: `train-device-${item.key}-why`, text: t(item.reason) })));
     deviceBar.replaceChildren(...options.map((item) => {
       const label = t(`ui.models.device.${item.key}`);
       const on = item.value === device && item.reason === null;
-      return el("button", { type: "button", role: "radio", "data-device": item.key, "aria-checked": String(on), tabindex: on ? "0" : "-1", disabled: item.reason !== null, title: item.reason ? t(item.reason) : "", "aria-label": item.reason ? `${label}: ${t(item.reason)}` : label, text: label, onclick: () => (on ? undefined : chooseDevice(item.value)) });
+      const button = el("button", { type: "button", role: "radio", "data-device": item.key, "aria-checked": String(on), "aria-disabled": item.reason ? "true" : null, "aria-describedby": item.reason ? `train-device-${item.key}-why` : null, tabindex: on ? "0" : "-1", title: item.reason ? t(item.reason) : "", text: label, onclick: () => (on || item.reason ? undefined : chooseDevice(item.value)) });
+      return button;
     }));
     picker.setDevice(deviceKind(device, auto));
   }
-  const side = el("aside", { class: "train-side", "aria-labelledby": "train-side-title" }, el("h2", { id: "train-side-title", text: t("ui.models.train.this_run") }), problem, examplesTitle, examples, reference, leftOut, el("div", { class: "field" }, el("span", { class: "field-label", id: "train-device-label", text: t("ui.models.train.device") }), deviceBar, deviceHelp), consent, memoryHost, boxAuto.element, el("div", { class: "side-actions" }, start, learn.button, error));
+  const side = el("aside", { class: "train-side", "aria-labelledby": "train-side-title" }, el("h2", { id: "train-side-title", text: t("ui.models.train.this_run") }), problem, examplesTitle, examples, reference, leftOut, el("div", { class: "field" }, el("span", { class: "field-label", id: "train-device-label", text: t("ui.models.train.device") }), deviceBar, deviceWhy, deviceHelp), consent, memoryHost, boxAuto.element, el("div", { class: "side-actions" }, start, learn.button, error));
   const run = el("section", { class: "train-run", "aria-live": "polite" });
   const element = el("div", { class: "train" }, el("div", { class: "train-layout" }, picker.element, side), run);
 
@@ -267,7 +270,10 @@ export function createTrainPanel(ctx) {
     } else if (queued) {
       run.replaceChildren(el("h2", { text: t("ui.models.train.run_title") }), el("p", { class: "muted", role: "status", text: t("ui.models.train.queued") }));
     } else {
-      run.replaceChildren(el("h2", { text: t("ui.models.train.run_title") }), el("p", { class: "muted", text: t("ui.models.train.run_empty") }), el("button", { type: "button", class: "btn btn-link", text: t("ui.models.train.all_runs"), onclick: () => ctx.openRuns() }));
+      const runs = feed.runs();
+      const others = runs.filter((item) => item.family !== picker.family()?.id).length;
+      const text = others > 0 && others === runs.length ? t("ui.models.train.run_empty_others", { count: others, n: others }) : t("ui.models.train.run_empty");
+      run.replaceChildren(el("h2", { text: t("ui.models.train.run_title") }), el("p", { class: "muted", text }), el("button", { type: "button", class: "btn btn-link", text: t("ui.models.train.all_runs"), onclick: () => ctx.openRuns() }));
     }
   }
 
