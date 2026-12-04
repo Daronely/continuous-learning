@@ -8,7 +8,8 @@ The network is built from the architecture the component gives (``component.dete
 weights are the ``model.safetensors`` the server downloaded with the person's consent (pinned revision and
 SHA-256); the tensors of the class heads, whose shape depends on the number of classes, are left out and start
 new. The worker never downloads anything. ``spec["test"]["random_weights"]`` builds the network without
-weights (the self-check and the contract tests with the real network).
+weights (the self-check and the contract tests with the real network). A **warm start** begins from the
+weights of an earlier version of the same variant and classes (``start``) instead of the pretrained ones.
 
 **Training** follows the recipe of the RF-DETR authors: AdamW with weight decay 1e-4, the backbone at 1.5
 times the learning rate of the rest (or frozen with ``freeze_backbone``), gradients clipped to a norm of 0.1,
@@ -19,9 +20,14 @@ in as relative ``(cx, cy, w, h)``, which a squash resize leaves unchanged.
 **Prediction**: the sigmoid of the class logits gives, for each of the 300 queries, its best class and its
 score; the ``MAX_BOXES`` best queries become boxes (relative ``x, y, w, h``). The core applies the threshold
 and the suppression.
+
+**Export**: ``model.onnx`` takes the normalised image and gives ``scores`` (the sigmoid of the logits, one per
+query and class) and ``boxes`` (relative ``cx, cy, w, h`` per query), the outputs before the threshold.
 """
 
+import functools
 import importlib
+import math
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +40,7 @@ CLIP_NORM = 0.1
 EFFECTIVE_BATCH = 16  # images per optimiser step, accumulating the batches
 MAX_BOXES = 100  # the best queries kept per image
 WEIGHTS_NAME = "model.safetensors"
+ONNX_OPSET = 17
 
 
 def block_of(config: dict[str, Any]) -> int:
@@ -47,6 +54,21 @@ def block_of(config: dict[str, Any]) -> int:
     """
     backbone: dict[str, Any] = config.get("backbone_config") or {}
     return int(backbone.get("patch_size", 16)) * int(backbone.get("num_windows", 2))
+
+
+def smallest_resolution(config: dict[str, Any]) -> int:
+    """Give the smallest input the network runs on: enough patches for every query of the first stage.
+
+    Args:
+        config: the architecture (``num_queries`` and its ``backbone_config``).
+
+    Returns:
+        A multiple of the block whose patches are at least ``num_queries`` (288 for most variants).
+    """
+    backbone: dict[str, Any] = config.get("backbone_config") or {}
+    side = math.ceil(math.sqrt(int(config.get("num_queries", 300)))) * int(backbone.get("patch_size", 16))
+    block = block_of(config)
+    return math.ceil(side / block) * block
 
 
 def fit_resolution(asked: int, block: int) -> int:
@@ -120,12 +142,13 @@ class RfDetrEngine:
             "label2id": {name: number for number, name in names.items()},
         }
 
-    def build(self, classes: list[str], pretrained: bool) -> None:
+    def build(self, classes: list[str], pretrained: bool, start: Path | None = None) -> None:
         """Build the network, with the pretrained weights when asked, and its optimiser.
 
         Args:
             classes: the class ids of the job.
             pretrained: load ``component.detector.weights`` (always false with ``random_weights``).
+            start: the weights of an earlier version with the same classes (a warm start), loaded instead.
 
         Raises:
             FileNotFoundError: if the pretrained weights file is missing.
@@ -134,7 +157,9 @@ class RfDetrEngine:
         torch.manual_seed(self.seed)
         config = transformers.RfDetrConfig(**self.network_config(classes))
         model = transformers.RfDetrForObjectDetection(config)
-        if pretrained and not self.random_weights:
+        if start is not None:
+            self.load_pretrained(model, start)
+        elif pretrained and not self.random_weights:
             if not self.weights or not Path(str(self.weights)).is_file():
                 raise FileNotFoundError(f"weights file not found: {self.weights}")
             self.load_pretrained(model, Path(str(self.weights)))
@@ -296,6 +321,36 @@ class RfDetrEngine:
         load_file = importlib.import_module("safetensors.torch").load_file
         self.model.load_state_dict(load_file(str(folder / file)))
 
+    def export(self, target: Path, example: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Write ``model.onnx`` (input ``image``, outputs ``scores`` and ``boxes``) from the loaded version.
+
+        Args:
+            target: the ``model.onnx`` path.
+            example: a normalised batch ``(N, 3, size, size)``, float32.
+
+        Returns:
+            ``(scores, boxes)`` of the network on the example, to compare with the exported file.
+        """
+        torch, _ = self.modules()
+        module = type("RfDetrExport", (torch.nn.Module,), {"forward": export_forward})()
+        module.inner = self.model
+        module.eval()  # the export puts back the mode of the wrapper, and of the network under it
+        fix_positions(torch, module.inner, self.size)
+        tensor = torch.from_numpy(example).to(self.device)
+        torch.onnx.export(
+            module,
+            (tensor,),
+            str(target),
+            input_names=["image"],
+            output_names=["scores", "boxes"],
+            dynamic_axes={"image": {0: "batch"}, "scores": {0: "batch"}, "boxes": {0: "batch"}},
+            opset_version=ONNX_OPSET,
+            dynamo=False,
+        )
+        with torch.inference_mode():
+            scores, boxes = module(tensor)
+        return scores.float().cpu().numpy(), boxes.float().cpu().numpy()
+
     def versions(self) -> dict[str, str]:
         """Give the versions of the libraries, for the card.
 
@@ -304,6 +359,57 @@ class RfDetrEngine:
         """
         torch, transformers = self.modules()
         return {"torch": str(torch.__version__), "transformers": str(transformers.__version__)}
+
+
+def fix_positions(torch: Any, model: Any, size: int) -> None:
+    """Freeze the position embeddings of the backbone at the input size, for the ONNX export.
+
+    While tracing, the backbone always resizes its position table with an antialiased bicubic interpolation
+    that ONNX has no operator for; the file has one input size, so the table is resized once here and kept.
+
+    Args:
+        torch: the ``torch`` module.
+        model: the network.
+        size: the input side of the export.
+    """
+    with torch.no_grad():
+        for part in model.modules():
+            if not (hasattr(part, "interpolate_pos_encoding") and hasattr(part, "position_embeddings")):
+                continue
+            patches = (size // int(part.patch_size)) ** 2
+            shape = (1, patches + 1, int(part.position_embeddings.shape[-1]))
+            table = part.interpolate_pos_encoding(part.position_embeddings.new_zeros(shape), size, size)
+            part.interpolate_pos_encoding = functools.partial(fixed_positions, table.detach())
+
+
+def fixed_positions(table: Any, embeddings: Any, height: int, width: int) -> Any:
+    """Give the position table resized beforehand (``fix_positions``), whatever the call asks.
+
+    Args:
+        table: the resized table.
+        embeddings: ignored.
+        height: ignored.
+        width: ignored.
+
+    Returns:
+        The table.
+    """
+    return table
+
+
+def export_forward(self: Any, image: Any) -> tuple[Any, Any]:
+    """The ``forward`` of the exported module: the class scores and the boxes of every query.
+
+    Args:
+        self: the module (``inner`` is the network).
+        image: the normalised batch.
+
+    Returns:
+        ``(scores, boxes)``: the sigmoid of the logits ``(N, queries, classes)`` and the relative
+        ``(cx, cy, w, h)`` boxes ``(N, queries, 4)``.
+    """
+    output = self.inner(pixel_values=image)
+    return output.logits.sigmoid(), output.pred_boxes
 
 
 def decode_queries(
