@@ -370,6 +370,13 @@ class NoReference(AppError):
         super().__init__("no_reference", {"image": image_id})
 
 
+class NotReservable(AppError):
+    """An image cannot be kept to measure: it has no label of the person, or it already has a reference."""
+
+    def __init__(self, image_id: str) -> None:
+        super().__init__("not_reservable", {"image": image_id})
+
+
 class InvalidProvenance(AppError):
     """The provenance of a label is not one that can be stored as a label."""
 
@@ -1025,6 +1032,7 @@ ERROR_CODES: frozenset[str] = frozenset(
         "label_conflict",
         "label_protected",
         "no_reference",
+        "not_reservable",
         "invalid_provenance",
         "box_invalid",
         "box_degenerate",
