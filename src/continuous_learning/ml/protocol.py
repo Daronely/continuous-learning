@@ -15,6 +15,7 @@ and ``ts`` plus the fields of its type:
 | ``done`` | ``result`` object |
 | ``error`` | ``code`` str, ``params`` object, ``message`` str, ``fatal`` bool |
 | ``reply`` | ``request`` int, ``result`` object (the answer to one request of a worker in ``serve`` mode) |
+| ``heartbeat`` | none (the process is alive) |
 """
 
 import json
@@ -26,6 +27,7 @@ from continuous_learning.ml.workers._protocol import (
     DONE,
     EPOCH,
     ERROR,
+    HEARTBEAT,
     HELLO,
     LOG,
     MESSAGE_TYPES,
@@ -41,6 +43,7 @@ __all__ = [
     "DONE",
     "EPOCH",
     "ERROR",
+    "HEARTBEAT",
     "HELLO",
     "LOG",
     "MAX_LINE_BYTES",
@@ -68,6 +71,7 @@ REQUIRED: dict[str, dict[str, type]] = {
     DONE: {"result": dict},
     ERROR: {"code": str, "params": dict, "message": str, "fatal": bool},
     REPLY: {"request": int, "result": dict},
+    HEARTBEAT: {},
 }
 
 
