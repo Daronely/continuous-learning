@@ -32,7 +32,7 @@ class ExportBody(Strict):
     ids: list[str] = Field(default_factory=list, max_length=IDS_MAX)
     layout: Literal["folders", "csv"] = "folders"
     masks: bool = False
-    format: Literal["coco", "yolo", "cvat"] | None = None
+    format: Literal["coco", "yolo", "cvat", "masks", "mask_classes"] | None = None
     confirmed: bool = False
     type: str | None = None
     task: int | None = Field(default=None, ge=1)
@@ -55,7 +55,7 @@ def export_project(
         body: ``folder`` (new or empty, outside the workspace; nothing is ever overwritten), ``scope``
             (``all``, ``labeled`` or ``selected`` with the image ``ids``), ``layout`` (``folders`` or ``csv``)
             ``masks`` (also copy the segmentation masks), ``format`` (for a ``type`` of boxes: ``coco``,
-            ``yolo`` or ``cvat``; for polygons and masks: ``coco``, ``yolo``, ``masks`` or
+            ``yolo`` or ``cvat``; for polygons and masks: ``coco``, ``yolo``, ``cvat``, ``masks`` or
             ``mask_classes``; ``coco`` when none; ``layout``
             and ``masks`` do not apply), ``confirmed``
             (True after the person was warned that the folder is a system folder or the root of a drive) and
