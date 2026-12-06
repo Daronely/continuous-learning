@@ -3938,6 +3938,13 @@ def test_the_label_header_wraps_below_1100_px_with_a_valid_rule():
     assert rule in css
 
 
+def test_the_anomaly_card_gives_the_shares_at_the_threshold_as_counts():
+    card = read_static("js", "components", "version-card.js")
+    assert "measure.at_threshold" in card
+    assert '"ui.models.card.anomaly_at_threshold"' in card
+    assert "shares.defects_found.hits" in card and "shares.normal_flagged.n" in card
+
+
 def test_the_label_header_wraps_before_the_progress_meets_the_learn_button_and_the_info_chip_wraps():
     css = read_static("css", "label.css")
     assert "@media (max-width: 1399px) { .label-head { flex-wrap: wrap; }" in css
