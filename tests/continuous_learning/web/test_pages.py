@@ -552,7 +552,7 @@ def test_a_suggestion_chip_keeps_the_class_name_and_shows_the_level_word_only_in
     chip = read_static("js", "components", "provenance-chip.js")
     assert (
         'role: "img", "aria-label": said' in chip
-        and "const said = suggestionText(item, level, rejected)" in chip
+        and "const said = suggestionText(item, level, rejected, anomaly)" in chip
     )  # without the word the name is still said
 
 
@@ -3835,3 +3835,14 @@ def test_compare_of_the_anomaly_type_draws_the_image_auroc_and_the_two_sides():
     assert 'result.primary === "auroc"' in panel and "drawAnomalyVerdict(result, families, cards)" in panel
     assert "ui.models.compare.difference_auroc" in panel and "result.sides.map" in panel
     assert "ui.models.compare.help.not_enough_sides" in panel
+
+
+def test_the_anomaly_suggestion_chip_says_the_side_first():
+    chip = read_static("js", "components", "provenance-chip.js")
+    assert 'anomaly && !item.reserved ? t("ui.learn.suggestion.abnormal"' in chip
+    assert "suggestedName(named, anomaly)" in chip
+    screen = read_static("js", "components", "label-screen.js")
+    assert "rejectedItems(guess), project.type === ANOMALY)" in screen
+    assert "anomaly: project.type === ANOMALY" in screen
+    info = read_static("js", "components", "label-info.js")
+    assert "suggestion.anomaly === true" in info
